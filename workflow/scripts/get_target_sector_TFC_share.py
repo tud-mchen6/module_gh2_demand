@@ -4,6 +4,7 @@ import os
 
 
 def get_target_sector_TFC_share(
+    config: dict,
     sector_overwrite_dir: str,
     reference_per_capita_TFC: str,
     reference_sector_TFC_share: str,
@@ -30,7 +31,6 @@ def get_target_sector_TFC_share(
     reference_df = pd.read_csv(reference_sector_TFC_share, index_col=0)
     countries = reference_df.index.tolist()
     target_df = reference_df.copy()
-
     # Get all the files in the user folder (no template)
     all_files = glob.glob(os.path.join(sector_overwrite_dir, "*.csv"))
     for file in all_files:
@@ -67,70 +67,78 @@ def get_target_sector_TFC_share(
                 print("Input error: given country not present in analysed countries.")
     target_df = target_df.sort_index().round(4)
 
+    # IN CASES WHERE HISTORICAL TFC IS NOT USED
     # Cap the residential and commercial/public TFC based on current day highest level of the world
     # But also for countries whose TFC is scaling down, set a minimum level of TFC for residential and commercial/public
     # Get the current TFC per capita for countries
-    TFC_df = pd.read_csv(TFC_per_capita, index_col=0)
-    TFC_per_sector = target_df.mul(TFC_df["TFC_per_capita"], axis=0)
-    historical_TFC = pd.read_csv(reference_per_capita_TFC, index_col=0)
-    hist_TFC_per_sector = reference_df.mul(historical_TFC["TFC_per_capita"], axis=0)
-    # assume 0.9 quantile cutoff to avoid outliers. 0.9 quantile should be sufficient for decent living
-    remaining_sectors_limited = ["TOTTRANS", "AGRICULT", "FISHING"]
-    remaining_sectors_unlimited = ["TOTIND", "NONENUSE", "ONONSPEC"]
-    dict_max_TFC = {}
-    dict_min_TFC = {}
-    for sector in [remaining_sectors_limited, "RESIDENT", "COMMPUB"]:
-        if isinstance(sector, list):
-            for s in sector:
-                dict_max_TFC[s] = hist_TFC_per_sector[s].quantile(0.9)
-        else:
+    use_historical_per_capita_TFC = config["historical_per_capita_TFC"]
+    if not use_historical_per_capita_TFC:
+        TFC_df = pd.read_csv(TFC_per_capita, index_col=0)
+        TFC_per_sector = target_df.mul(TFC_df["TFC_per_capita"], axis=0)
+        historical_TFC = pd.read_csv(reference_per_capita_TFC, index_col=0)
+        hist_TFC_per_sector = reference_df.mul(historical_TFC["TFC_per_capita"], axis=0)
+        # assume 0.9 quantile cutoff to avoid outliers. 0.9 quantile should be sufficient for decent living
+        remaining_sectors_limited = ["TOTTRANS", "AGRICULT", "FISHING"]
+        remaining_sectors_unlimited = ["TOTIND", "NONENUSE", "ONONSPEC"]
+        dict_max_TFC = {}
+        dict_min_TFC = {}
+        for sector in ["TOTTRANS", "AGRICULT", "FISHING", "RESIDENT", "COMMPUB"]:
             dict_max_TFC[sector] = hist_TFC_per_sector[sector].quantile(0.9)
             dict_min_TFC[sector] = hist_TFC_per_sector[sector].quantile(0.5)
-    for country in TFC_df.index:
-        excess = 0
-        deficit = 0
-        if TFC_per_sector.at[country, "RESIDENT"] > dict_max_TFC["RESIDENT"]:
-            excess += TFC_per_sector.at[country, "RESIDENT"] - dict_max_TFC["RESIDENT"]
-            TFC_per_sector.at[country, "RESIDENT"] = dict_max_TFC["RESIDENT"]
-        if TFC_per_sector.at[country, "RESIDENT"] < dict_min_TFC["RESIDENT"]:
-            deficit += dict_min_TFC["RESIDENT"] - TFC_per_sector.at[country, "RESIDENT"]
-            TFC_per_sector.at[country, "RESIDENT"] = dict_min_TFC["RESIDENT"]
-        if TFC_per_sector.at[country, "COMMPUB"] > dict_max_TFC["COMMPUB"]:
-            excess += TFC_per_sector.at[country, "COMMPUB"] - dict_max_TFC["COMMPUB"]
-            TFC_per_sector.at[country, "COMMPUB"] = dict_max_TFC["COMMPUB"]
-        else:
-            remaining_sectors_limited.append("COMMPUB")
-        if TFC_per_sector.at[country, "COMMPUB"] < dict_min_TFC["COMMPUB"]:
-            deficit += dict_min_TFC["COMMPUB"] - TFC_per_sector.at[country, "COMMPUB"]
-            TFC_per_sector.at[country, "COMMPUB"] = dict_min_TFC["COMMPUB"]
-        # Re-distribute the other sectors. Assume industry, non-energy use and non
-        # specified can increase withouout limit, but everything else is capped.
-        excess_per_sector = excess / len(
-            remaining_sectors_limited + remaining_sectors_unlimited
-        )
-        additional_excess = 0
-        for sector in remaining_sectors_limited:
-            if (TFC_per_sector.at[country, sector] + excess_per_sector) > dict_max_TFC[
-                sector
-            ]:
-                additional_excess += (
-                    TFC_per_sector.at[country, sector] + excess_per_sector
-                ) - dict_max_TFC[sector]
-                TFC_per_sector.at[country, sector] = dict_max_TFC[sector]
+        for country in TFC_df.index:
+            excess = 0
+            deficit = 0
+            if TFC_per_sector.at[country, "RESIDENT"] > dict_max_TFC["RESIDENT"]:
+                excess += (
+                    TFC_per_sector.at[country, "RESIDENT"] - dict_max_TFC["RESIDENT"]
+                )
+                TFC_per_sector.at[country, "RESIDENT"] = dict_max_TFC["RESIDENT"]
+            if TFC_per_sector.at[country, "RESIDENT"] < dict_min_TFC["RESIDENT"]:
+                deficit += (
+                    dict_min_TFC["RESIDENT"] - TFC_per_sector.at[country, "RESIDENT"]
+                )
+                TFC_per_sector.at[country, "RESIDENT"] = dict_min_TFC["RESIDENT"]
+            if TFC_per_sector.at[country, "COMMPUB"] > dict_max_TFC["COMMPUB"]:
+                excess += (
+                    TFC_per_sector.at[country, "COMMPUB"] - dict_max_TFC["COMMPUB"]
+                )
+                TFC_per_sector.at[country, "COMMPUB"] = dict_max_TFC["COMMPUB"]
             else:
-                TFC_per_sector.at[country, sector] += excess_per_sector
-        for sector in remaining_sectors_unlimited:
-            TFC_per_sector.at[country, sector] += (
-                excess_per_sector + additional_excess
-            ) / len(remaining_sectors_unlimited)
-            # The deficit from previous limited sectors need to be taken from the unlimited sectors
-            # But in case the unlimited sectors also don't have enough, set to 0
-            TFC_per_sector.at[country, sector] = max(
-                TFC_per_sector.at[country, sector]
-                - deficit / len(remaining_sectors_unlimited),
-                0,
+                remaining_sectors_limited.append("COMMPUB")
+            if TFC_per_sector.at[country, "COMMPUB"] < dict_min_TFC["COMMPUB"]:
+                deficit += (
+                    dict_min_TFC["COMMPUB"] - TFC_per_sector.at[country, "COMMPUB"]
+                )
+                TFC_per_sector.at[country, "COMMPUB"] = dict_min_TFC["COMMPUB"]
+            # Re-distribute the other sectors. Assume industry, non-energy use and non
+            # specified can increase withouout limit, but everything else is capped.
+            excess_per_sector = excess / len(
+                remaining_sectors_limited + remaining_sectors_unlimited
             )
-    target_df = TFC_per_sector.div(TFC_df["TFC_per_capita"], axis=0)
+            additional_excess = 0
+            for sector in remaining_sectors_limited:
+                if (
+                    TFC_per_sector.at[country, sector] + excess_per_sector
+                ) > dict_max_TFC[sector]:
+                    additional_excess += (
+                        TFC_per_sector.at[country, sector] + excess_per_sector
+                    ) - dict_max_TFC[sector]
+                    TFC_per_sector.at[country, sector] = dict_max_TFC[sector]
+                else:
+                    TFC_per_sector.at[country, sector] += excess_per_sector
+            for sector in remaining_sectors_unlimited:
+                TFC_per_sector.at[country, sector] += (
+                    excess_per_sector + additional_excess
+                ) / len(remaining_sectors_unlimited)
+                # The deficit from previous limited sectors need to be taken from the unlimited sectors
+                # But in case the unlimited sectors also don't have enough, set to 0
+                TFC_per_sector.at[country, sector] = max(
+                    TFC_per_sector.at[country, sector]
+                    - deficit / len(remaining_sectors_unlimited),
+                    0,
+                )
+        TFC_sum = TFC_per_sector.sum(axis=1)
+        target_df = TFC_per_sector.div(TFC_sum, axis=0)
 
     # Output the file
     target_df = target_df.round(4)
@@ -139,6 +147,7 @@ def get_target_sector_TFC_share(
 
 if __name__ == "__main__":
     get_target_sector_TFC_share(
+        config=snakemake.params.config,
         sector_overwrite_dir=snakemake.input.sector_overwrite_dir,
         reference_per_capita_TFC=snakemake.input.reference_per_capita_TFC,
         reference_sector_TFC_share=snakemake.input.reference_sector_TFC_share,

@@ -45,6 +45,8 @@ rule get_target_sector_TFC_share:
         Prepare for the demand calculation by getting the target sector share in the
         total final consumption for each country.
         """
+    params:
+        config=lambda wildcards: config["scenarios"][f"{wildcards.scenario}"],
     input:
         TFC_per_capita="<resources>/prepare/target_per_capita_TFC_{scenario}.csv",
         reference_sector_TFC_share=lambda wc: (
