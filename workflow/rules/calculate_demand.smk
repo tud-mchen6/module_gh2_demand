@@ -146,7 +146,6 @@ rule calculate_vRES_demand:
         """
     input:
         TFC_per_capita="<resources>/prepare/adjusted_target_per_capita_TFC_{scenario}.csv",
-        sector_TFC_share="<resources>/prepare/target_sector_TFC_share_{scenario}.csv",
         sector_electrification="<resources>/prepare/target_sector_elec_rate_{scenario}.csv",
         sector_elec_decarb="<resources>/prepare/target_elec_decarb_{scenario}.csv",
         elec_loss_rate=lambda wc: (f"<resources>/processed/IEA_historical_elec_TnD_loss_rate_{get_year(wc)}.csv"),
@@ -169,7 +168,6 @@ rule calculate_GH2_demand:
         """
     input:
         TFC_per_capita="<resources>/prepare/adjusted_target_per_capita_TFC_{scenario}.csv",
-        sector_TFC_share="<resources>/prepare/target_sector_TFC_share_{scenario}.csv",
         sector_electrification="<resources>/prepare/target_sector_elec_rate_{scenario}.csv",
         sector_non_elec_decarb="<resources>/prepare/target_non_elec_decarb_{scenario}.csv",
         population=lambda wc: (f"<resources>/processed/population_{get_population_scenario(wc)}_{get_population_ref_year(wc)}.csv"),

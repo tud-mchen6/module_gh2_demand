@@ -5,7 +5,6 @@ import os
 def calculate_GH2_demand(
     output_file: str,
     TFC_per_capita: str,
-    sector_TFC_share: str,
     sector_electrification: str,
     sector_non_elec_decarb: str,
     population: str,
@@ -21,8 +20,6 @@ def calculate_GH2_demand(
     Parameters:
     - output_file: str - Path to save the processed one CSV file.
     - TFC_per_capita: str - Path to the target per capita total final consumption for each country.
-    - sector_TFC_share: str - Target share of total final consumption for each sector in
-        each country.
     - sector_electrification: str - Target electrification rate for each sector in each
         country.
     - sector_non_elec_decarb: str - Target decarbonisation level of the non-electrified part in
@@ -34,13 +31,10 @@ def calculate_GH2_demand(
         TFC per capita for this script.
     """
 
-    # Rreading one input file in total final consumption shared by each sector
-    df_sector_TFC_share = pd.read_csv(sector_TFC_share, index_col=0)
-
     # Get target TFC per capita for each country
     TFC_df = pd.read_csv(TFC_per_capita, index_col=0)
     # Get the sectoral TFC from the share
-    df_sector_TFC = df_sector_TFC_share.mul(TFC_df["TFC_per_capita"], axis=0)
+    df_sector_TFC = TFC_df.drop(columns=["TFC_per_capita"])
     # Calculate the electrified parts
     elec_rate = pd.read_csv(sector_electrification, index_col=0)
     df_non_elec = df_sector_TFC * (1 - elec_rate)
@@ -74,7 +68,6 @@ if __name__ == "__main__":
     calculate_GH2_demand(
         output_file=snakemake.output.output_file,
         TFC_per_capita=snakemake.input.TFC_per_capita,
-        sector_TFC_share=snakemake.input.sector_TFC_share,
         sector_electrification=snakemake.input.sector_electrification,
         sector_non_elec_decarb=snakemake.input.sector_non_elec_decarb,
         population=snakemake.input.population,
