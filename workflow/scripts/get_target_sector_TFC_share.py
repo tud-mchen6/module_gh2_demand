@@ -78,8 +78,6 @@ def get_target_sector_TFC_share(
         historical_TFC = pd.read_csv(reference_per_capita_TFC, index_col=0)
         hist_TFC_per_sector = reference_df.mul(historical_TFC["TFC_per_capita"], axis=0)
         # assume 0.9 quantile cutoff to avoid outliers. 0.9 quantile should be sufficient for decent living
-        remaining_sectors_limited = ["TOTTRANS", "AGRICULT", "FISHING"]
-        remaining_sectors_unlimited = ["TOTIND", "NONENUSE", "ONONSPEC"]
         dict_max_TFC = {}
         dict_min_TFC = {}
         for sector in ["TOTTRANS", "AGRICULT", "FISHING", "RESIDENT", "COMMPUB"]:
@@ -88,6 +86,8 @@ def get_target_sector_TFC_share(
         for country in TFC_df.index:
             excess = 0
             deficit = 0
+            remaining_sectors_limited = ["TOTTRANS", "AGRICULT", "FISHING"]
+            remaining_sectors_unlimited = ["TOTIND", "NONENUSE", "ONONSPEC"]
             if TFC_per_sector.at[country, "RESIDENT"] > dict_max_TFC["RESIDENT"]:
                 excess += (
                     TFC_per_sector.at[country, "RESIDENT"] - dict_max_TFC["RESIDENT"]
