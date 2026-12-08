@@ -8,7 +8,7 @@ def scale_or_initialise(entry, relative, init):
     Scale the entry by a relative factor, unless the entry is zero,
     in which case return the initialisation value.
     """
-    if entry > 0:
+    if entry >= 0:
         return min(relative + entry, 1)
     else:
         return init
