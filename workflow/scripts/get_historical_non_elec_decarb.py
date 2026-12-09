@@ -64,24 +64,12 @@ def process_countries_non_elec_decarb(
                     continue
                 df_sector_non_elec = df_year[
                     (df_year["flow"] == sector)
-                    & ~(df_year["product"].isin(["ELECTR", "TOTAL"]))
+                    & ~(
+                        df_year["product"].isin(
+                            ["ELECTR", "TOTAL", "CRNGFEED", "TOTPRODS"]
+                        )
+                    )
                 ]
-                # Overcome data bugs in the API: double entry for 'Oil and oil products' and 'Oil products'.
-                # Therefore, if the data values are the same for both carriers, they are seen as one carrier only.
-                if ("MTOTOIL" in df_sector_non_elec["product"].unique()) & (
-                    "TOTPRODS" in df_sector_non_elec["product"].unique()
-                ):
-                    if (
-                        df_sector_non_elec[df_sector_non_elec["product"] == "MTOTOIL"][
-                            "value"
-                        ].values[0]
-                        == df_sector_non_elec[
-                            df_sector_non_elec["product"] == "TOTPRODS"
-                        ]["value"].values[0]
-                    ):
-                        df_sector_non_elec.loc[
-                            df_sector_non_elec["product"] == "MTOTOIL", "value"
-                        ] = 0
                 # Calculate total TFC that is not electricity
                 sector_tot_TFC = df_sector_non_elec["value"].sum()
                 # Calculate the decarbonised TFC: non-carbon carriers + decarbonised heat
