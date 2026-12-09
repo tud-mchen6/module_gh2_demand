@@ -1,6 +1,7 @@
 import pandas as pd
 import glob
 import os
+import numpy as np
 
 
 def get_target_sector_TFC_share(
@@ -46,7 +47,7 @@ def get_target_sector_TFC_share(
                 # Check if the value that the user gives is coherent. If not,
                 # use the reference values instead
                 if "sector_share" in country_overwrite:
-                    if country_overwrite["sector_share"].sum() == 1:
+                    if np.isclose(country_overwrite["sector_share"].sum(), 1):
                         target_df = target_df.drop(index=country)
                         target_df = pd.concat(
                             [
