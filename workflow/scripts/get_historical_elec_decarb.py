@@ -57,6 +57,7 @@ def process_countries_elec_decarb(input_dir: str, countries, output_file: str, y
                 & (df["product"] == "ELECTR")
                 & (df["flow"].isin(list_carriers))
             ]
+            df_year = df_year.fillna({"value": 0})
             df_year = df_year.pivot(index="short", columns="flow", values="value")
             # Step 2. Calculate the decarbonisation level
             # Sum up electricity production from all carriers
