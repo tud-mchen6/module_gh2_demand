@@ -57,6 +57,9 @@ def process_countries_non_elec_decarb(
             country = file.split("_")[-2]
             df = pd.read_csv(file)
             df_year = df[df["year"] == int(year)]
+            # Blank values in the IEA data would turn the whole sector into NaN
+            # (and later into 0); treat them as zero consumption instead
+            df_year = df_year.fillna({"value": 0})
             # Iterate over sectors
             flows = df_year["flow"].unique()
             for sector in list_sectors:
