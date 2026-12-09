@@ -40,6 +40,7 @@ def process_countries_elec_decarb(input_dir: str, countries, output_file: str, y
         "EHSOLARTH",
         "EHGEOTHERM",
         "ETIDE",
+        "EHOTHER",
     ]
     list_carriers = ["EHOIL", "EHNATGAS", "EHCOAL"] + list_nonCarb_carriers
 

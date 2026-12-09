@@ -28,6 +28,8 @@ def process_countries_other_renewables_prod(
         "EHWASTE",
         "EHGEOTHERM",
         "EHOTHER",
+        "ETIDE",
+        "EHSOLARTH",
     ]
 
     # Iterate over countries
