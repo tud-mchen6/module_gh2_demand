@@ -3,6 +3,82 @@ import glob
 import os
 import numpy as np
 
+# Sectors whose per-capita TFC is bounded below (floor) and above (cap)
+FLOORED_CAPPED_SECTORS = ["RESIDENT", "COMMPUB"]
+# Sectors that are only capped
+CAPPED_SECTORS = ["TOTTRANS", "AGRICULT", "FISHING"]
+# Sectors that can grow without limit
+UNLIMITED_SECTORS = ["TOTIND", "NONENUSE", "ONONSPEC"]
+# Order in which sectors give up TFC when the total is too high (e.g. after raising
+# a sector to its floor): unlimited sectors first, then capped ones. Floored sectors
+# only give up TFC (down to their floor) as a last resort.
+SHORTFALL_GROUPS = [UNLIMITED_SECTORS, CAPPED_SECTORS, FLOORED_CAPPED_SECTORS]
+# Sectors that receive TFC when the total is too low (e.g. after capping a sector).
+# Residential only receives TFC as a last resort.
+EXCESS_GROUPS = [CAPPED_SECTORS + ["COMMPUB"] + UNLIMITED_SECTORS, ["RESIDENT"]]
+
+
+def redistribute(x, target, lo, hi, shortfall_groups, excess_groups, label=""):
+    """
+    Adjust the per-capita sectoral TFC so that it sums to the target, while keeping
+    every sector within its bounds.
+
+    The gap between the target and the current sum is closed group by group: sectors in
+    the first group take it first, and the next group only takes what is left once all
+    sectors of the previous group hit their bounds. Within a group, the gap is split
+    proportionally to the current size of each sector, so their relative mix is kept.
+
+    If the floors alone exceed the target, the floors are scaled down together so that
+    an output still exists, and a warning is printed.
+
+    Parameters:
+    - x: pd.Series - TFC per capita by sector (GJ/capita).
+    - target: float - Target total TFC per capita (GJ/capita).
+    - lo, hi: pd.Series - Lower and upper bounds by sector (GJ/capita). Use 0 and np.inf
+        for unbounded sectors.
+    - shortfall_groups: list of lists - Sectors that give up TFC, in order of priority.
+    - excess_groups: list of lists - Sectors that receive TFC, in order of priority.
+    - label: str - Name used in warnings, e.g. the country code.
+
+    Returns:
+    - pd.Series - Adjusted TFC per capita by sector, summing to the target.
+    """
+    tol = 1e-9
+    x, lo, hi = x.astype(float).copy(), lo.astype(float).copy(), hi.astype(float).copy()
+    if lo.sum() > target:
+        print(
+            f"Input warning: in {label}, sector floors ({lo.sum():.2f} GJ/capita) exceed "
+            f"the target TFC ({target:.2f} GJ/capita); floors are scaled down together."
+        )
+        lo = lo * target / lo.sum()
+    x = x.clip(lo, hi)
+    # Clipping each step only shrinks the move, so the gap never changes sign
+    groups = excess_groups if target > x.sum() else shortfall_groups
+    for group in groups:
+        in_group = x.index.isin(group)
+        # Each round either closes the gap or pins at least one more sector to a bound
+        for _ in range(len(group) + 1):
+            gap = target - x.sum()
+            if abs(gap) < tol:
+                return x
+            movable = (x < hi) if gap > 0 else (x > lo)
+            free = in_group & movable.values
+            if not free.any():
+                break
+            weights = x[free]
+            if weights.sum() <= 0:
+                # All free sectors are at zero: split equally instead
+                weights = pd.Series(1.0, index=weights.index)
+            x[free] += gap * weights / weights.sum()
+            x = x.clip(lo, hi)
+    gap = target - x.sum()
+    if abs(gap) >= tol:
+        print(
+            f"Input warning: in {label}, sector TFC could not be matched to the target "
+            f"within the bounds (remaining gap {gap:.4f} GJ/capita)."
+        )
+    return x
+
 
 def get_target_sector_TFC_share(
     config: dict,
@@ -78,66 +154,28 @@ def get_target_sector_TFC_share(
         TFC_per_sector = target_df.mul(TFC_df["TFC_per_capita"], axis=0)
         historical_TFC = pd.read_csv(reference_per_capita_TFC, index_col=0)
         hist_TFC_per_sector = reference_df.mul(historical_TFC["TFC_per_capita"], axis=0)
-        # assume 0.9 quantile cutoff to avoid outliers. 0.9 quantile should be sufficient for decent living
-        dict_max_TFC = {}
-        dict_min_TFC = {}
-        for sector in ["TOTTRANS", "AGRICULT", "FISHING", "RESIDENT", "COMMPUB"]:
-            dict_max_TFC[sector] = hist_TFC_per_sector[sector].quantile(0.9)
-            dict_min_TFC[sector] = hist_TFC_per_sector[sector].quantile(0.5)
+        # Bounds in GJ/capita. Assume 0.9 quantile as cap to avoid outliers (0.9 quantile
+        # should be sufficient for decent living) and the median as floor.
+        sectors = TFC_per_sector.columns
+        lo = pd.Series(0.0, index=sectors)
+        hi = pd.Series(np.inf, index=sectors)
+        for sector in CAPPED_SECTORS + FLOORED_CAPPED_SECTORS:
+            hi[sector] = hist_TFC_per_sector[sector].quantile(0.9)
+        for sector in FLOORED_CAPPED_SECTORS:
+            lo[sector] = hist_TFC_per_sector[sector].quantile(0.5)
+        # Clamp each country's sectors to the bounds and redistribute the difference
+        # so that the total stays at the target TFC per capita
         for country in TFC_df.index:
-            excess = 0
-            deficit = 0
-            remaining_sectors_limited = ["TOTTRANS", "AGRICULT", "FISHING"]
-            remaining_sectors_unlimited = ["TOTIND", "NONENUSE", "ONONSPEC"]
-            if TFC_per_sector.at[country, "RESIDENT"] > dict_max_TFC["RESIDENT"]:
-                excess += (
-                    TFC_per_sector.at[country, "RESIDENT"] - dict_max_TFC["RESIDENT"]
-                )
-                TFC_per_sector.at[country, "RESIDENT"] = dict_max_TFC["RESIDENT"]
-            if TFC_per_sector.at[country, "RESIDENT"] < dict_min_TFC["RESIDENT"]:
-                deficit += (
-                    dict_min_TFC["RESIDENT"] - TFC_per_sector.at[country, "RESIDENT"]
-                )
-                TFC_per_sector.at[country, "RESIDENT"] = dict_min_TFC["RESIDENT"]
-            if TFC_per_sector.at[country, "COMMPUB"] > dict_max_TFC["COMMPUB"]:
-                excess += (
-                    TFC_per_sector.at[country, "COMMPUB"] - dict_max_TFC["COMMPUB"]
-                )
-                TFC_per_sector.at[country, "COMMPUB"] = dict_max_TFC["COMMPUB"]
-            else:
-                remaining_sectors_limited.append("COMMPUB")
-            if TFC_per_sector.at[country, "COMMPUB"] < dict_min_TFC["COMMPUB"]:
-                deficit += (
-                    dict_min_TFC["COMMPUB"] - TFC_per_sector.at[country, "COMMPUB"]
-                )
-                TFC_per_sector.at[country, "COMMPUB"] = dict_min_TFC["COMMPUB"]
-            # Re-distribute the other sectors. Assume industry, non-energy use and non
-            # specified can increase withouout limit, but everything else is capped.
-            excess_per_sector = excess / len(
-                remaining_sectors_limited + remaining_sectors_unlimited
+            TFC_per_sector.loc[country] = redistribute(
+                TFC_per_sector.loc[country],
+                TFC_df.at[country, "TFC_per_capita"],
+                lo,
+                hi,
+                SHORTFALL_GROUPS,
+                EXCESS_GROUPS,
+                label=country,
             )
-            additional_excess = 0
-            for sector in remaining_sectors_limited:
-                if (
-                    TFC_per_sector.at[country, sector] + excess_per_sector
-                ) > dict_max_TFC[sector]:
-                    additional_excess += (
-                        TFC_per_sector.at[country, sector] + excess_per_sector
-                    ) - dict_max_TFC[sector]
-                    TFC_per_sector.at[country, sector] = dict_max_TFC[sector]
-                else:
-                    TFC_per_sector.at[country, sector] += excess_per_sector
-            for sector in remaining_sectors_unlimited:
-                TFC_per_sector.at[country, sector] += (
-                    excess_per_sector + additional_excess
-                ) / len(remaining_sectors_unlimited)
-                # The deficit from previous limited sectors need to be taken from the unlimited sectors
-                # But in case the unlimited sectors also don't have enough, set to 0
-                TFC_per_sector.at[country, sector] = max(
-                    TFC_per_sector.at[country, sector]
-                    - deficit / len(remaining_sectors_unlimited),
-                    0,
-                )
+        # The sum equals the target, so this only converts back to shares
         TFC_sum = TFC_per_sector.sum(axis=1)
         target_df = TFC_per_sector.div(TFC_sum, axis=0)
 
