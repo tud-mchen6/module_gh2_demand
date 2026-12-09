@@ -4,7 +4,7 @@ import os
 
 
 def scale_or_initialise(entry, relative, init):
-    if entry >= 0:
+    if entry > 0:
         return min(relative + entry, 1)
     else:
         return init
